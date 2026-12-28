@@ -1,5 +1,7 @@
 # 🚀 FisgaTudo
 
+[![Versão](https://img.shields.io/github/v/release/DudxJs/fisgatudo?label=vers%C3%A3o)](https://github.com/DudxJs/fisgatudo/releases)
+[![CI](https://github.com/DudxJs/fisgatudo/actions/workflows/ci.yml/badge.svg)](https://github.com/DudxJs/fisgatudo/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
 ![Plataformas](https://img.shields.io/badge/Windows%20%7C%20Termux%20%7C%20Linux-suportado-success)
 ![yt-dlp](https://img.shields.io/badge/motor-yt--dlp-red)
@@ -9,11 +11,11 @@ Baixe vídeos, áudios em MP3 e playlists direto do terminal, com menus e barras
 
 ## ✨ Recursos
 
-- Vídeo na melhor qualidade, 1080p, 720p ou 480p
-- Áudio convertido para MP3 (VBR de alta qualidade)
-- Playlists completas; um item com falha não interrompe o restante
+- Cole o link: aparecem título, criador, duração e as opções disponíveis
+- Vídeo em MP4 (melhor, 1080p, 720p, 480p) ou áudio MP3
+- Playlists detectadas automaticamente, com nova tentativa para falhas
+- Interface em tela própria, sem acumular texto
 - Histórico local em `~/.fisgatudo/history.json`
-- Erros explicados em português, sem traceback
 
 ## 📦 Instalação
 
@@ -57,25 +59,24 @@ sh install.sh
 
 > O YouTube exige um runtime JavaScript: Deno ou Node.js 22+.
 
-## 🎮 Demonstração
+## 🎮 Como usar
 
 ```text
 $ fisgatudo
-     Menu principal
-┌───┬──────────────────────────────┐
-│ 1 │ 🎬 Baixar vídeo              │
-│ 2 │ 🎵 Baixar apenas áudio (MP3) │
-│ 3 │ 📚 Baixar playlist completa  │
-│ 4 │ 🕘 Histórico                 │
-│ 5 │ 🚪 Sair                      │
-└───┴──────────────────────────────┘
-Opção [1/2/3/4/5]: 1
+🔗 Link: https://...
 
-Cole o link (Enter para voltar): https://...
-Qualidade: 1) Melhor  2) 1080p  3) 720p  4) 480p
-Escolha [1/2/3/4] (1): 3
-⠹ Meu vídeo ━━━━━━━━━━╸━━━━ 31.2/48.0 MB 5.1 MB/s 0:00:03
+ Título   Meu vídeo
+ Criador  Meu canal
+ Duração  4:12
+
+  1  🎬 Vídeo: melhor (1080p)
+  2  🎬 Vídeo: 720p
+  3  🎬 Vídeo: 480p
+  4  🎵 Áudio MP3
+  0  ↩ Voltar
 ```
+
+Na tela inicial, `h` abre o histórico e `q` sai.
 
 ## 📁 Destino dos arquivos
 

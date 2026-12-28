@@ -1,19 +1,27 @@
 #!/usr/bin/env python3
 """FisgaTudo - downloader de vídeos, áudios e playlists (Windows, Termux e Linux)."""
 
+import hashlib
 import json
 import os
 import platform
+import re
 import shutil
 import subprocess
+import sys
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from contextlib import contextmanager
 from datetime import datetime
 
 try:
     import yt_dlp
+    from yt_dlp.utils import sanitize_filename
     from rich.console import Console
     from rich.markup import escape
     from rich.panel import Panel
-    from rich.progress import (BarColumn, DownloadColumn, Progress, SpinnerColumn,
+    from rich.progress import (BarColumn, DownloadColumn, Progress, SpinnerColumn, TaskProgressColumn,
                                TextColumn, TimeRemainingColumn, TransferSpeedColumn)
     from rich.prompt import Confirm, Prompt
     from rich.table import Table
@@ -21,10 +29,12 @@ try:
 except ImportError as exc:
     raise SystemExit(f"Dependência ausente ({exc.name}). Execute o instalador novamente.")
 
-VERSION = "1.0.0"
+VERSION = "2.0.0"
 DATA_DIR = os.path.join(os.path.expanduser("~"), ".fisgatudo")
 HISTORY_FILE = os.path.join(DATA_DIR, "history.json")
-QUALITIES = {"1": None, "2": 1080, "3": 720, "4": 480}  # None = melhor disponível
+PARALLEL = 3  # itens de playlist baixados ao mesmo tempo
+LOCK = threading.Lock()
+AUDIO_EXTS = {"mp3", "m4a", "aac", "opus", "ogg", "wav", "flac"}
 
 BANNER = r"""
  _____ ___ ____   ____    _
@@ -157,12 +167,12 @@ def load_history() -> list:
         return []
 
 
-def add_history(path: str, url: str, kind: str, quality: str) -> None:
+def add_history(path: str, url: str, kind: str, quality: str, key: str) -> None:
     history = load_history()
     history.append({
         "data": datetime.now().strftime("%d/%m/%Y %H:%M"),
         "titulo": os.path.splitext(os.path.basename(path))[0],
-        "tipo": kind, "qualidade": quality, "url": url, "arquivo": path,
+        "tipo": kind, "qualidade": quality, "url": url, "arquivo": path, "chave": key,
     })
     try:
         os.makedirs(DATA_DIR, exist_ok=True)
@@ -230,169 +240,351 @@ class QuietLogger:
         self.errors.append(message)
 
 
-# ---------------------------------------------------------------- Download
-def build_options(folder: str, audio: bool, height, playlist: bool) -> dict:
-    name = "%(title).120B [%(id)s]"
-    if not audio:
-        name += f" [{height}p]" if height else " [best]"
-    name += ".%(ext)s"
-    if playlist:
-        name = os.path.join("%(playlist_title|Playlist).80B", "%(playlist_index|0)03d - " + name)
-
-    options = {
-        "paths": {"home": folder},
-        "outtmpl": name,
-        "noplaylist": not playlist,
-        "ignoreerrors": playlist,  # um item quebrado não interrompe a playlist
-        "windowsfilenames": SYSTEM != "linux",
-        "retries": 10,
-        "fragment_retries": 10,
-        "socket_timeout": 20,
-        "quiet": True,
-        "no_warnings": True,
-        "noprogress": True,
-    }
+# ---------------------------------------------------------------- Análise do link
+def base_options(logger: QuietLogger) -> dict:
+    options = {"quiet": True, "no_warnings": True, "noprogress": True, "logger": logger,
+               "retries": 10, "fragment_retries": 10, "socket_timeout": 20}
     if js_runtimes():
         options["js_runtimes"] = js_runtimes()
+    return options
 
+
+def analyze(url: str, single: bool) -> dict:
+    """Busca os dados do link sem baixar nada. Levanta exceção se falhar."""
+    logger = QuietLogger()
+    options = {**base_options(logger), "extract_flat": "in_playlist",
+               "noplaylist": single, "format": "bv*+ba/b/ba"}
+    with console.status("[cyan]Fisgando informações…"):
+        with yt_dlp.YoutubeDL(options) as ydl:
+            info = ydl.extract_info(url, download=False)
+    if not info:
+        raise ValueError(logger.errors[-1] if logger.errors else "link sem conteúdo")
+    return info
+
+
+def video_formats(info: dict) -> list:
+    found = []
+    for item in info.get("formats") or [info]:
+        codec, ext = item.get("vcodec"), item.get("ext")
+        if codec == "none" or ext == "mhtml":
+            continue
+        if codec or item.get("height") or (ext and ext not in AUDIO_EXTS):
+            found.append(item)
+    return found
+
+
+def resolutions(info: dict) -> set:
+    """Menor lado de cada formato (assim vídeos verticais contam certo)."""
+    return {min(f["height"], f.get("width") or f["height"])
+            for f in video_formats(info) if f.get("height")}
+
+
+def creator(info: dict) -> str:
+    for key in ("channel", "uploader", "artist", "creator", "uploader_id"):
+        if info.get(key):
+            return str(info[key])
+    return "Não informado"
+
+
+def duration(seconds) -> str:
+    if not seconds:
+        return "Não informada"
+    minutes, secs = divmod(int(seconds), 60)
+    hours, minutes = divmod(minutes, 60)
+    return f"{hours}:{minutes:02d}:{secs:02d}" if hours else f"{minutes}:{secs:02d}"
+
+
+# ---------------------------------------------------------------- Download
+def build_options(logger, folder: str, audio: bool, height, playlist=None, number=0) -> dict:
+    name = "%(title).120B.%(ext)s"
+    if playlist:
+        name = f"{number:03d} - {name}"
+
+    options = {**base_options(logger), "paths": {"home": folder}, "outtmpl": name,
+               "noplaylist": True, "windowsfilenames": SYSTEM != "linux",
+               "concurrent_fragment_downloads": 4}
     if audio:
         options["format"] = "bestaudio/best"
+        options["final_ext"] = "mp3"  # não baixa de novo o que já existe
         options["postprocessors"] = [
             {"key": "FFmpegExtractAudio", "preferredcodec": "mp3", "preferredquality": "0"},
             {"key": "FFmpegMetadata"},
         ]
     else:
         options["format"] = "bv*+ba/b" if has_ffmpeg() else "b"
-        options["format_sort"] = [f"res:{height}" if height else "res", "ext:mp4:m4a"]
-        options["merge_output_format"] = "mp4/mkv"
+        # na mesma resolução, prefere H.264 + AAC, que toca em qualquer aparelho
+        options["format_sort"] = [f"res:{height}" if height else "res", "vcodec:h264", "acodec:aac"]
+        if has_ffmpeg():
+            options["merge_output_format"] = "mp4"
+            options["final_ext"] = "mp4"
+            options["postprocessors"] = [{"key": "FFmpegVideoRemuxer", "preferedformat": "mp4"}]
     return options
 
 
-def download(url: str, folder: str, audio: bool, height, playlist: bool) -> None:
-    logger = QuietLogger()
-    saved, tasks = [], {}
+def move_unique(source: str, folder: str) -> str:
+    """Move sem sobrescrever: 'Nome.mp4', 'Nome (2).mp4'…"""
+    with LOCK:
+        os.makedirs(folder, exist_ok=True)
+        stem, ext = os.path.splitext(os.path.basename(source))
+        target, count = os.path.join(folder, stem + ext), 2
+        while os.path.exists(target):
+            target, count = os.path.join(folder, f"{stem} ({count}){ext}"), count + 1
+        shutil.move(source, target)
+    return target
+
+
+def download(items: list, folder: str, audio: bool, height, playlist_title=None) -> None:
+    """Baixa os itens (número, url, dados) e repete, um a um, os que falharem."""
     kind = "Áudio" if audio else "Vídeo"
     quality = "MP3" if audio else (f"{height}p" if height else "Melhor")
+    total, saved, skipped, stop = len(items), [], [], threading.Event()
+    target = folder
+    if playlist_title:
+        target = os.path.join(folder, sanitize_filename(playlist_title)[:60] or "Playlist")
+    staging = os.path.join(folder, ".fisgatudo-tmp")
+    done_before = {item.get("chave"): item.get("arquivo") for item in load_history()}
 
-    progress = Progress(
-        SpinnerColumn(), TextColumn("{task.description}"), BarColumn(bar_width=None),
-        DownloadColumn(), TransferSpeedColumn(), TimeRemainingColumn(),
-        console=console, expand=True)
+    columns = [SpinnerColumn(), TextColumn("{task.description}"),
+               BarColumn(bar_width=None), TaskProgressColumn()]
+    if console.width >= 80 and not playlist_title:
+        columns += [DownloadColumn(), TransferSpeedColumn(), TimeRemainingColumn()]
+    progress = Progress(*columns, console=console, expand=True)
+    label = "Itens" if playlist_title else "Baixando"
+    task = progress.add_task(label, total=total if playlist_title else None)
 
-    def on_progress(data):
-        info = data.get("info_dict", {})
-        key = data.get("filename", "")
-        width = 15 if console.width < 80 else 40
-        title = escape(str(info.get("title", "arquivo"))[:width])
-        if key not in tasks:
-            tasks[key] = progress.add_task(title, total=None)
-        done = data.get("downloaded_bytes") or data.get("total_bytes") or 0
-        total = data.get("total_bytes") or data.get("total_bytes_estimate")
-        if data["status"] == "finished":
-            total = done = total or done
-        progress.update(tasks[key], completed=done, total=total)
+    def run(item) -> str:
+        """Baixa um item; devolve '' ou a mensagem de erro."""
+        number, url, entry = item
+        key = f"{(entry or {}).get('id')}|{url}|{quality}|{playlist_title}"
+        if os.path.isfile(done_before.get(key) or ""):
+            skipped.append(key)
+            return ""
+        work = os.path.join(staging, hashlib.md5(key.encode()).hexdigest()[:12])
 
-    def on_postprocess(data):
-        if data["status"] == "started" and tasks:
-            progress.update(list(tasks.values())[-1], description="[magenta]Processando…[/]")
+        def on_progress(data):
+            if stop.is_set():
+                raise yt_dlp.utils.DownloadCancelled()
+            if not playlist_title:
+                size = data.get("total_bytes") or data.get("total_bytes_estimate")
+                progress.update(task, completed=data.get("downloaded_bytes") or size or 0,
+                                total=size, description="Baixando")
 
-    def on_saved(path):
-        saved.append(path)
-        add_history(path, url, kind, quality)
-        if SYSTEM == "termux" and shutil.which("termux-media-scan"):
-            command_output(["termux-media-scan", path])  # aparece na galeria
+        def on_postprocess(data):
+            if data["status"] == "started" and not playlist_title:
+                progress.update(task, description="Processando")
 
-    options = build_options(folder, audio, height, playlist)
-    options.update(logger=logger, progress_hooks=[on_progress],
-                   postprocessor_hooks=[on_postprocess], post_hooks=[on_saved])
+        def on_saved(path):
+            final = move_unique(path, target)
+            with LOCK:
+                saved.append(final)
+                add_history(final, url, kind, quality, key)
+            if SYSTEM == "termux" and shutil.which("termux-media-scan"):
+                command_output(["termux-media-scan", final])
+
+        options = build_options(QuietLogger(), work, audio, height, playlist_title, number)
+        options.update(progress_hooks=[on_progress], postprocessor_hooks=[on_postprocess],
+                       post_hooks=[on_saved])
+        try:
+            with yt_dlp.YoutubeDL(options) as ydl:
+                if entry:
+                    ydl.process_ie_result(dict(entry), download=True)
+                else:
+                    ydl.extract_info(url, download=True)
+            shutil.rmtree(work, ignore_errors=True)
+            return ""
+        except Exception as exc:
+            return str(exc)
+
+    failed = []
     try:
-        with console.status("[cyan]Analisando o link…"):
-            with yt_dlp.YoutubeDL({**options, "extract_flat": "in_playlist"}) as ydl:
-                info = ydl.extract_info(url, download=False)
-        if not info:
-            show_error(friendly_error(logger.errors[-1] if logger.errors else "link sem conteúdo"))
-            return
-        is_playlist = info.get("_type") == "playlist"
-        if is_playlist != playlist:
-            show_error("Este link é de uma playlist. Use a opção 3." if is_playlist
-                       else "Este link não é uma playlist. Use a opção 1 ou 2.")
-            return
-        with progress, yt_dlp.YoutubeDL(options) as ydl:
-            ydl.download([url])
+        with keys_muted(), progress:
+            pool = ThreadPoolExecutor(max_workers=PARALLEL)
+            try:
+                jobs = {pool.submit(run, item): item for item in items}
+                for job in as_completed(jobs):
+                    if job.result():
+                        failed.append((jobs[job], job.result()))
+                    if playlist_title:
+                        progress.advance(task)
+            except KeyboardInterrupt:
+                stop.set()
+                raise
+            finally:
+                pool.shutdown(wait=True, cancel_futures=True)
+            if failed:  # repete devagar: muitas recusas (403) são temporárias
+                progress.update(task, description="Repetindo falhas")
+                time.sleep(8)
+                failed = [(item, error) for item, _ in failed if (error := run(item))]
     except KeyboardInterrupt:
-        console.print("\n[yellow]Download cancelado.[/]")
+        console.print("[yellow]Download cancelado.[/]")
+    try:
+        os.rmdir(staging)  # só remove se estiver vazia
+    except OSError:
+        pass
+
+    if saved or skipped:
+        where = target.replace(os.path.expanduser("~/storage/downloads"), "Downloads")
+        text = f"{len(saved)} de {total} salvo(s) em:\n{where}"
+        if skipped:
+            text += f"\n{len(skipped)} já baixado(s) antes."
+        console.print(Panel(Text(text), title="✔ Concluído", border_style="green"))
+    if failed:
+        lines = [f"{item[0]}. {(item[2] or {}).get('title') or 'item'}" for item, _ in failed]
+        show_error(f"{len(failed)} falha(s):\n" + "\n".join(lines[:10]) + "\n\n"
+                   + friendly_error(failed[-1][1]))
+
+
+# ---------------------------------------------------------------- Telas
+@contextmanager
+def keys_muted():
+    """Ignora teclas e gestos de rolagem durante o download (evita ^[[B e linhas repetidas)."""
+    try:
+        import termios  # não existe no Windows
+        handle = sys.stdin.fileno()
+        saved = termios.tcgetattr(handle)
+        muted = termios.tcgetattr(handle)
+        muted[3] &= ~(termios.ECHO | termios.ICANON)
+        termios.tcsetattr(handle, termios.TCSANOW, muted)
+    except Exception:
+        yield
         return
-    except Exception as exc:  # fronteira da interface: nunca exibir traceback
+    try:
+        yield
+    finally:
+        termios.tcsetattr(handle, termios.TCSAFLUSH, saved)  # descarta o que foi digitado
+
+
+def screen() -> None:
+    console.clear()
+    if console.is_terminal and SYSTEM != "windows":
+        console.file.write("\033[3J")  # limpa também o que ficou acima
+        console.file.flush()
+    if console.height >= 32 and console.width >= 36:
+        console.print(Text(BANNER, style="bold cyan"))
+        console.print(f"[dim]v{VERSION} • {SYSTEM}[/]")
+    else:
+        console.print(Panel(f"[bold cyan]🎣 FisgaTudo[/] [dim]v{VERSION}[/]", border_style="cyan"))
+
+
+def pause() -> None:
+    Prompt.ask("\n[dim]Enter para voltar ao início[/]", default="", show_default=False)
+
+
+def info_card(rows: list) -> None:
+    table = Table.grid(padding=(0, 2))
+    table.add_column(style="bold cyan")
+    table.add_column(overflow="fold")
+    for label, value in rows:
+        table.add_row(label, Text(str(value)))
+    console.print(Panel(table, border_style="magenta"))
+
+
+def choose(video: bool, sizes: set):
+    """Devolve (audio, altura) ou None para voltar."""
+    options = []
+    if video:
+        best = max(sizes, default=0)
+        options.append((f"🎬 Vídeo: melhor{f' ({best}p)' if best else ''}", False, None))
+        options += [(f"🎬 Vídeo: {h}p", False, h) for h in (1080, 720, 480) if h < best]
+    else:
+        console.print("[yellow]Sem vídeo neste link: disponível apenas em MP3.[/]")
+    if has_ffmpeg():
+        options.append(("🎵 Áudio MP3", True, None))
+    else:
+        console.print("[yellow]MP3 indisponível: instale o FFmpeg.[/]")
+    for number, option in enumerate(options, 1):
+        console.print(f"  [bold cyan]{number}[/]  {option[0]}")
+    console.print("  [bold cyan]0[/]  ↩ Voltar")
+    answer = int(Prompt.ask("Escolha", choices=[str(n) for n in range(len(options) + 1)],
+                            default="1" if options else "0"))
+    return options[answer - 1][1:] if answer else None
+
+
+def handle_link(url: str) -> None:
+    screen()
+    single = True
+    if "list=" in url and ("v=" in url or "youtu.be/" in url):
+        console.print("Este link tem um vídeo [bold]e[/] uma playlist.")
+        single = Prompt.ask("1) Só este  2) Playlist", choices=["1", "2"], default="1") == "1"
+    try:
+        info = analyze(url, single)
+        entries, title = None, str(info.get("title") or "Sem título")
+        if info.get("_type") == "playlist":
+            entries = [e for e in info.get("entries") or [] if e]
+            if not entries:
+                raise ValueError("video unavailable")
+            first = entries[0]
+            if not first.get("formats"):
+                try:
+                    first = analyze(first.get("url") or first.get("webpage_url"), True)
+                except Exception:
+                    first = {"vcodec": "desconhecido"}
+        else:
+            first = info
+    except Exception as exc:
         show_error(friendly_error(str(exc)))
+        return pause()
+
+    screen()
+    rows = [("Título", title), ("Criador", creator(info))]
+    if entries:
+        seconds = sum(e.get("duration") or 0 for e in entries)
+        rows += [("Playlist", f"{len(entries)} itens"), ("Duração", duration(seconds))]
+    else:
+        rows.append(("Duração", duration(info.get("duration"))))
+    rows.append(("Site", info.get("extractor_key") or "Não informado"))
+    info_card(rows)
+
+    choice = choose(bool(video_formats(first)), resolutions(first))
+    if not choice:
         return
-
-    if saved:
-        console.print(Panel(Text(f"{len(saved)} arquivo(s) salvo(s) em:\n{folder}"),
-                            title="✔ Concluído", border_style="green"))
-    if logger.errors:
-        show_error(f"{len(logger.errors)} falha(s). " + friendly_error(logger.errors[-1]))
-    elif not saved:
-        show_error("Nenhum arquivo foi baixado.")
-
-
-# ---------------------------------------------------------------- Interface
-def show_header() -> None:
-    console.print(Text(BANNER, style="bold cyan"))
-    console.print(f"[dim]v{VERSION} • {SYSTEM} • baixe, converta, organize[/]\n")
-
-
-def show_menu() -> None:
-    table = Table(show_header=False, border_style="magenta", title="Menu principal")
-    table.add_column(style="bold cyan", justify="right")
-    table.add_column()
-    for key, label in (("1", "🎬 Baixar vídeo"), ("2", "🎵 Baixar apenas áudio (MP3)"),
-                       ("3", "📚 Baixar playlist completa"), ("4", "🕘 Histórico"),
-                       ("5", "🚪 Sair")):
-        table.add_row(key, label)
-    console.print(table)
-
-
-def ask_quality():
-    console.print("\n[bold]Qualidade:[/] 1) Melhor  2) 1080p  3) 720p  4) 480p")
-    return QUALITIES[Prompt.ask("Escolha", choices=list(QUALITIES), default="1")]
-
-
-def handle_download(option: str) -> None:
-    playlist = option == "3"
-    audio = option == "2"
-    if playlist:
-        audio = Prompt.ask("Baixar como", choices=["video", "audio"], default="video") == "audio"
-    if audio and not has_ffmpeg():
-        show_error("A conversão para MP3 exige o FFmpeg (veja as instruções acima).")
-        return
-    url = Prompt.ask("\n[bold green]Cole o link[/] (Enter para voltar)", default="").strip()
-    if not url:
-        return
-    if not url.lower().startswith(("http://", "https://")) or " " in url:
-        show_error("Link inválido. Ele deve começar com http:// ou https://")
-        return
-    height = None if audio else ask_quality()
     folder = download_dir()
     if folder:
-        download(url, folder, audio, height, playlist)
+        audio, height = choice
+        screen()
+        info_card(rows[:2])
+        if entries:
+            items = [(n, e.get("webpage_url") or e.get("url") or url, e)
+                     for n, e in enumerate(entries, 1)]
+            download(items, folder, audio, height, title)
+        else:
+            download([(1, url, None)], folder, audio, height)
+    pause()
+
+
+def home() -> str:
+    screen()
+    check_dependencies()
+    console.print(Panel("Cole um link de vídeo, música ou playlist.\n\n"
+                        "[bold cyan]h[/] histórico    [bold cyan]q[/] sair",
+                        border_style="magenta"))
+    return Prompt.ask("🔗 [bold green]Link[/]", default="", show_default=False).strip()
 
 
 def main() -> None:
     try:
-        show_header()
-        check_dependencies()
         while True:
-            show_menu()
-            option = Prompt.ask("Opção", choices=["1", "2", "3", "4", "5"])
-            if option == "5":
+            text = home()
+            if text.lower() == "q":
                 break
-            if option == "4":
+            if text.lower() == "h":
+                screen()
                 show_history()
-            else:
-                handle_download(option)
-            console.print()
+                pause()
+                continue
+            if not text:
+                continue
+            found = re.search(r"https?://\S+", text)  # aceita "texto + link"
+            try:
+                if found:
+                    handle_link(found.group())
+                else:
+                    show_error("Cole um link que comece com http:// ou https://")
+                    pause()
+            except KeyboardInterrupt:
+                continue
     except (KeyboardInterrupt, EOFError):
-        console.print()
+        pass
     except Exception as exc:
         show_error(f"Erro inesperado: {exc}")
         raise SystemExit(1)

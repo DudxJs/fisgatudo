@@ -15,7 +15,7 @@ if errorlevel 1 (
 
 if not exist "%BIN%" mkdir "%BIN%"
 %PY% -m venv "%APP%\venv" || goto :fail
-"%APP%\venv\Scripts\python.exe" -m pip install -U -r "%~dp0requirements.txt" || goto :fail
+"%APP%\venv\Scripts\python.exe" -m pip install --disable-pip-version-check -U -r "%~dp0requirements.txt" || goto :fail
 copy /y "%~dp0main.py" "%APP%\main.py" >nul || goto :fail
 
 > "%BIN%\fisgatudo.cmd" echo @echo off
