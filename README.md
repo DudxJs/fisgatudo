@@ -111,6 +111,8 @@ git pull
 sh install.sh      # Windows: .\install.bat
 ```
 
+> Vindo da 1.0.0 e o `git pull` falhou? Rode `git fetch && git reset --hard origin/main` (descarta mudanças locais).
+
 ## 🧹 Desinstalar
 
 - **Termux:** `rm -rf ~/.fisgatudo $PREFIX/bin/fisgatudo`
