@@ -19,7 +19,7 @@ fi
 PY="$(command -v python3 || command -v python)"
 mkdir -p "$APP" "$BIN"
 "$PY" -m venv "$APP/venv"
-"$APP/venv/bin/python" -m pip install -U -r "$SRC/requirements.txt"
+"$APP/venv/bin/python" -m pip install --disable-pip-version-check -U -r "$SRC/requirements.txt"
 cp "$SRC/main.py" "$APP/main.py"
 
 cat > "$BIN/fisgatudo" <<WRAPPER
