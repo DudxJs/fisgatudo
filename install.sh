@@ -21,6 +21,8 @@ mkdir -p "$APP" "$BIN"
 "$PY" -m venv "$APP/venv"
 "$APP/venv/bin/python" -m pip install --disable-pip-version-check -U -r "$SRC/requirements.txt"
 cp "$SRC/main.py" "$APP/main.py"
+rm -rf "$APP/ordenacao"
+cp -r "$SRC/ordenacao" "$APP/ordenacao"
 
 cat > "$BIN/fisgatudo" <<WRAPPER
 #!/usr/bin/env sh
