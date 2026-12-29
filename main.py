@@ -5,13 +5,12 @@ import hashlib
 import json
 import os
 import platform
+import random
 import re
 import shutil
 import subprocess
 import sys
-import threading
 import time
-from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import contextmanager
 from datetime import datetime
 
@@ -29,11 +28,11 @@ try:
 except ImportError as exc:
     raise SystemExit(f"Dependência ausente ({exc.name}). Execute o instalador novamente.")
 
-VERSION = "2.0.0"
+VERSION = "2.0.1"
 DATA_DIR = os.path.join(os.path.expanduser("~"), ".fisgatudo")
 HISTORY_FILE = os.path.join(DATA_DIR, "history.json")
-PARALLEL = 3  # itens de playlist baixados ao mesmo tempo
-LOCK = threading.Lock()
+COOKIES_FILE = os.path.join(DATA_DIR, "cookies.txt")  # opcional, nunca compartilhe
+PAUSE = (5, 10)  # intervalo (s) sorteado entre itens de playlist, para reduzir o risco de bloqueio
 AUDIO_EXTS = {"mp3", "m4a", "aac", "opus", "ogg", "wav", "flac"}
 
 BANNER = r"""
@@ -202,6 +201,12 @@ def show_history() -> None:
 def friendly_error(message: str) -> str:
     """Traduz mensagens técnicas em orientações curtas."""
     text = message.lower()
+    if "not a bot" in text:
+        advice = ("O YouTube bloqueou temporariamente esta conexão (verificação anti-robô).\n"
+                  "O vídeo não é necessariamente privado. Troque de rede ou tente mais tarde.")
+        if os.path.isfile(COOKIES_FILE):
+            return advice + "\nSeu cookies.txt pode ter expirado."
+        return advice + "\nOpcional: usar cookies (veja o README)."
     rules = [
         (("private video", "is private", "members-only", "sign in", "login required"),
          "Conteúdo privado ou que exige login."),
@@ -243,9 +248,11 @@ class QuietLogger:
 # ---------------------------------------------------------------- Análise do link
 def base_options(logger: QuietLogger) -> dict:
     options = {"quiet": True, "no_warnings": True, "noprogress": True, "logger": logger,
-               "retries": 10, "fragment_retries": 10, "socket_timeout": 20}
+               "sleep_interval_requests": 1, "retries": 10, "fragment_retries": 10, "socket_timeout": 20}
     if js_runtimes():
         options["js_runtimes"] = js_runtimes()
+    if os.path.isfile(COOKIES_FILE):
+        options["cookiefile"] = COOKIES_FILE
     return options
 
 
@@ -323,13 +330,12 @@ def build_options(logger, folder: str, audio: bool, height, playlist=None, numbe
 
 def move_unique(source: str, folder: str) -> str:
     """Move sem sobrescrever: 'Nome.mp4', 'Nome (2).mp4'…"""
-    with LOCK:
-        os.makedirs(folder, exist_ok=True)
-        stem, ext = os.path.splitext(os.path.basename(source))
-        target, count = os.path.join(folder, stem + ext), 2
-        while os.path.exists(target):
-            target, count = os.path.join(folder, f"{stem} ({count}){ext}"), count + 1
-        shutil.move(source, target)
+    os.makedirs(folder, exist_ok=True)
+    stem, ext = os.path.splitext(os.path.basename(source))
+    target, count = os.path.join(folder, stem + ext), 2
+    while os.path.exists(target):
+        target, count = os.path.join(folder, f"{stem} ({count}){ext}"), count + 1
+    shutil.move(source, target)
     return target
 
 
@@ -337,7 +343,7 @@ def download(items: list, folder: str, audio: bool, height, playlist_title=None)
     """Baixa os itens (número, url, dados) e repete, um a um, os que falharem."""
     kind = "Áudio" if audio else "Vídeo"
     quality = "MP3" if audio else (f"{height}p" if height else "Melhor")
-    total, saved, skipped, stop = len(items), [], [], threading.Event()
+    total, saved, skipped, blocked = len(items), [], [], False
     target = folder
     if playlist_title:
         target = os.path.join(folder, sanitize_filename(playlist_title)[:60] or "Playlist")
@@ -349,8 +355,9 @@ def download(items: list, folder: str, audio: bool, height, playlist_title=None)
     if console.width >= 80 and not playlist_title:
         columns += [DownloadColumn(), TransferSpeedColumn(), TimeRemainingColumn()]
     progress = Progress(*columns, console=console, expand=True)
-    label = "Itens" if playlist_title else "Baixando"
-    task = progress.add_task(label, total=total if playlist_title else None)
+    overall = progress.add_task("Playlist", total=total) if playlist_title else None
+    task = progress.add_task("Preparando", total=None)
+    current = {"name": ""}
 
     def run(item) -> str:
         """Baixa um item; devolve '' ou a mensagem de erro."""
@@ -361,23 +368,28 @@ def download(items: list, folder: str, audio: bool, height, playlist_title=None)
             return ""
         work = os.path.join(staging, hashlib.md5(key.encode()).hexdigest()[:12])
 
+        title = str((entry or {}).get("title") or (f"Item {number}" if playlist_title else ""))
+        width = max(12, console.width // 3)
+        current["name"] = escape(title if len(title) <= width else title[:width - 1] + "…")
+        if playlist_title:
+            progress.update(overall, description=f"Música {number}/{total}" if audio
+                            else f"Vídeo {number}/{total}")
+        progress.reset(task, total=None, description=current["name"] or "Preparando")
+
         def on_progress(data):
-            if stop.is_set():
-                raise yt_dlp.utils.DownloadCancelled()
-            if not playlist_title:
-                size = data.get("total_bytes") or data.get("total_bytes_estimate")
-                progress.update(task, completed=data.get("downloaded_bytes") or size or 0,
-                                total=size, description="Baixando")
+            size = data.get("total_bytes") or data.get("total_bytes_estimate")
+            progress.update(task, completed=data.get("downloaded_bytes") or size or 0,
+                            total=size, description=current["name"] or "Baixando")
 
         def on_postprocess(data):
-            if data["status"] == "started" and not playlist_title:
-                progress.update(task, description="Processando")
+            if data["status"] == "started":
+                converting = "Convertendo" if audio else "Processando"
+                progress.update(task, description=f"{converting}: {current['name']}")
 
         def on_saved(path):
             final = move_unique(path, target)
-            with LOCK:
-                saved.append(final)
-                add_history(final, url, kind, quality, key)
+            saved.append(final)
+            add_history(final, url, kind, quality, key)
             if SYSTEM == "termux" and shutil.which("termux-media-scan"):
                 command_output(["termux-media-scan", final])
 
@@ -398,23 +410,29 @@ def download(items: list, folder: str, audio: bool, height, playlist_title=None)
     failed = []
     try:
         with keys_muted(), progress:
-            pool = ThreadPoolExecutor(max_workers=PARALLEL)
-            try:
-                jobs = {pool.submit(run, item): item for item in items}
-                for job in as_completed(jobs):
-                    if job.result():
-                        failed.append((jobs[job], job.result()))
-                    if playlist_title:
-                        progress.advance(task)
-            except KeyboardInterrupt:
-                stop.set()
-                raise
-            finally:
-                pool.shutdown(wait=True, cancel_futures=True)
-            if failed:  # repete devagar: muitas recusas (403) são temporárias
+            for position, item in enumerate(items):
+                known = len(skipped)
+                error = run(item)
+                if error:
+                    failed.append((item, error))
+                if playlist_title:
+                    progress.advance(overall)
+                if "not a bot" in error.lower():
+                    blocked = True  # insistir só piora: para aqui
+                    break
+                if position + 1 < total and len(skipped) == known:
+                    progress.reset(task, total=None, description="Pausa de segurança")
+                    time.sleep(random.uniform(*PAUSE))
+            if failed and not blocked:  # recusas 403 costumam ser temporárias
                 progress.update(task, description="Repetindo falhas")
                 time.sleep(8)
-                failed = [(item, error) for item, _ in failed if (error := run(item))]
+                pending, failed = failed, []
+                for item, _ in pending:
+                    error = run(item)
+                    if error:
+                        failed.append((item, error))
+                    if "not a bot" in error.lower():
+                        break
     except KeyboardInterrupt:
         console.print("[yellow]Download cancelado.[/]")
     try:
@@ -432,6 +450,8 @@ def download(items: list, folder: str, audio: bool, height, playlist_title=None)
         lines = [f"{item[0]}. {(item[2] or {}).get('title') or 'item'}" for item, _ in failed]
         show_error(f"{len(failed)} falha(s):\n" + "\n".join(lines[:10]) + "\n\n"
                    + friendly_error(failed[-1][1]))
+    if blocked:
+        console.print("[yellow]Parei para não insistir. Repita mais tarde: o que já baixou será pulado.[/]")
 
 
 # ---------------------------------------------------------------- Telas
@@ -556,7 +576,8 @@ def home() -> str:
     screen()
     check_dependencies()
     console.print(Panel("Cole um link de vídeo, música ou playlist.\n\n"
-                        "[bold cyan]h[/] histórico    [bold cyan]q[/] sair",
+                        "[bold cyan]h[/] histórico    [bold cyan]q[/] sair"
+                        + ("\n[dim]cookies.txt em uso[/]" if os.path.isfile(COOKIES_FILE) else ""),
                         border_style="magenta"))
     return Prompt.ask("🔗 [bold green]Link[/]", default="", show_default=False).strip()
 

@@ -14,6 +14,7 @@ Baixe vídeos, áudios em MP3 e playlists direto do terminal, com menus e barras
 - Cole o link: aparecem título, criador, duração e as opções disponíveis
 - Vídeo em MP4 (melhor, 1080p, 720p, 480p) ou áudio MP3
 - Playlists detectadas automaticamente, com nova tentativa para falhas
+- Suporte opcional a cookies
 - Interface em tela própria, sem acumular texto
 - Histórico local em `~/.fisgatudo/history.json`
 
@@ -126,6 +127,12 @@ No Termux e no Linux, isso também apaga o histórico.
 - **`fisgatudo` não é reconhecido:** abra um novo terminal.
 - **YouTube falha ou faltam qualidades:** confira `node -v` ou `deno -v` e atualize.
 - **Termux sem permissão:** rode `termux-setup-storage`.
+
+## 🍪 Bloqueio do YouTube e cookies (opcional)
+
+Se aparecer o aviso de bloqueio, troque de rede ou espere. Como último recurso, exporte um `cookies.txt` seguindo o [guia do yt-dlp](https://github.com/yt-dlp/yt-dlp/wiki/Extractors#exporting-youtube-cookies) e salve em `~/.fisgatudo/cookies.txt` (Windows: `%USERPROFILE%\.fisgatudo\cookies.txt`).
+
+> ⚠️ O arquivo dá acesso à sua conta: **nunca o compartilhe**. Use uma conta secundária, pois ela pode ser restringida. Não há garantia de desbloqueio. Para parar de usar, apague o arquivo.
 
 ## ⚖️ Uso responsável
 

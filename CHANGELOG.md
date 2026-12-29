@@ -1,5 +1,14 @@
 # Changelog
 
+## [2.0.1] - 2026-12-28
+### Correções
+- Mensagem correta para o bloqueio anti-robô do YouTube
+- Playlists baixam um item por vez, com pausas, e param ao detectar o bloqueio
+- Nome da música ou vídeo atual visível durante o download
+
+### Novidades
+- Suporte opcional a `cookies.txt`
+
 ## [2.0.0] - 2026-12-28
 ### Mudanças
 - Menu numerado substituído por "cole o link"
@@ -17,5 +26,6 @@
 ## [1.0.0] - 2026-12-27
 - Primeira versão
 
+[2.0.1]: https://github.com/DudxJs/fisgatudo/compare/v2.0.0...v2.0.1
 [2.0.0]: https://github.com/DudxJs/fisgatudo/compare/v1.0.0...v2.0.0
 [1.0.0]: https://github.com/DudxJs/fisgatudo/releases/tag/v1.0.0
