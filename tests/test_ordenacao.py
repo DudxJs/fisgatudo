@@ -141,6 +141,16 @@ class Safety(Base):
         self.assertTrue(REGISTRY["fisica"].incompatible(self.ctx("desconhecido")))
         self.assertEqual(REGISTRY["fisica"].incompatible(self.ctx("fat")), "")
 
+    def test_windows_protects_appdata_but_allows_temp(self):
+        base = os.path.dirname(self.root)
+        appdata = os.path.join(base, "AppData", "Roaming")
+        temp = os.path.join(base, "AppData", "Local", "Temp")
+        with mock.patch("platform.system", lambda: "Windows"), \
+                mock.patch.dict(os.environ, {"APPDATA": appdata}), \
+                mock.patch("tempfile.gettempdir", lambda: temp):
+            self.assertTrue(sistema.forbidden(os.path.join(base, "AppData", "Local", "App")))
+            self.assertEqual(sistema.forbidden(os.path.join(temp, "musicas")), "")
+
     def test_reorder_preserves_files_and_undo(self):
         self.add("02.mp3", "01.mp3", "capa/x.txt")
         before = self.files()
