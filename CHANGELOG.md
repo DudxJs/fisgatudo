@@ -1,5 +1,14 @@
 # Changelog
 
+## [2.1.0] - 2026-12-29
+### Novidades
+- Serviço Diagnóstico de Ordenação Multimídia (opção `o`)
+- Renumeração, tags, playlist M3U8, junção de pastas e ordem de diretório FAT/exFAT
+- Simulação, verificação, relatório e desfazer
+- Testes automatizados
+- Correção recomendada indicada; prévia curta no Termux
+- Suporte a músicas na raiz do pendrive (FAT/exFAT)
+
 ## [2.0.1] - 2026-12-28
 ### Correções
 - Mensagem correta para o bloqueio anti-robô do YouTube
@@ -26,6 +35,7 @@
 ## [1.0.0] - 2026-12-27
 - Primeira versão
 
+[2.1.0]: https://github.com/DudxJs/fisgatudo/compare/v2.0.1...v2.1.0
 [2.0.1]: https://github.com/DudxJs/fisgatudo/compare/v2.0.0...v2.0.1
 [2.0.0]: https://github.com/DudxJs/fisgatudo/compare/v1.0.0...v2.0.0
 [1.0.0]: https://github.com/DudxJs/fisgatudo/releases/tag/v1.0.0

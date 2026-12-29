@@ -134,6 +134,31 @@ Se aparecer o aviso de bloqueio, troque de rede ou espere. Como último recurso,
 
 > ⚠️ O arquivo dá acesso à sua conta: **nunca o compartilhe**. Use uma conta secundária, pois ela pode ser restringida. Não há garantia de desbloqueio. Para parar de usar, apague o arquivo.
 
+## 🔀 Diagnóstico de Ordenação Multimídia
+
+Na tela inicial, digite `o`. O serviço analisa a pasta, aponta causas prováveis com nível de confiança, mostra uma prévia e só altera com confirmação.
+
+| Estratégia | O que faz | Onde |
+|---|---|---|
+| Renumerar | `01 - Nome`, `02 - Nome`… | Todos |
+| Tags | Número de faixa, álbum e título (com backup) | MP3, M4A, FLAC, OGG, Opus |
+| Playlist | Cria `ordem.m3u8` | Todos |
+| Juntar pastas | Uma lista numerada única | Todos |
+| Ordem de gravação | Recria a pasta movendo os itens na ordem | Apenas FAT/exFAT detectado |
+
+**Limitações**
+- Nenhuma correção funciona em todos os aparelhos: teste no seu.
+- Na raiz da unidade, as músicas são movidas em ordem para uma pasta `Musicas`. A ordem de gravação não se aplica a pastas padrão, e o resultado depende do driver. No Android o sistema de arquivos costuma ficar oculto: use um PC.
+- Não há escrita direta no disco. Ordem de pastas entre si não é alterada.
+- Playlists existentes não são reescritas depois de renomear.
+- Selecionar um arquivo analisa a pasta dele.
+- A ordem pelo histórico segue a ordem em que os downloads terminaram; na 2.0.0, com downloads paralelos, pode diferir da playlist.
+- Pastas de sistema e a pasta inicial são recusadas.
+- Backups ficam em `~/.fisgatudo/ordenacao/` e ocupam espaço.
+- Se a operação for interrompida, use `o` → **Desfazer a última correção**.
+
+Testes: `python -m unittest discover -s tests`
+
 ## ⚖️ Uso responsável
 
 Baixe apenas conteúdo próprio, livre ou autorizado, respeitando os termos de cada site. A ferramenta não contorna DRM.

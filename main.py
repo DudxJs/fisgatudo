@@ -28,7 +28,7 @@ try:
 except ImportError as exc:
     raise SystemExit(f"Dependência ausente ({exc.name}). Execute o instalador novamente.")
 
-VERSION = "2.0.1"
+VERSION = "2.1.0"
 DATA_DIR = os.path.join(os.path.expanduser("~"), ".fisgatudo")
 HISTORY_FILE = os.path.join(DATA_DIR, "history.json")
 COOKIES_FILE = os.path.join(DATA_DIR, "cookies.txt")  # opcional, nunca compartilhe
@@ -576,10 +576,22 @@ def home() -> str:
     screen()
     check_dependencies()
     console.print(Panel("Cole um link de vídeo, música ou playlist.\n\n"
+                        "[bold cyan]o[/] Diagnóstico de Ordenação Multimídia\n"
                         "[bold cyan]h[/] histórico    [bold cyan]q[/] sair"
                         + ("\n[dim]cookies.txt em uso[/]" if os.path.isfile(COOKIES_FILE) else ""),
                         border_style="magenta"))
     return Prompt.ask("🔗 [bold green]Link[/]", default="", show_default=False).strip()
+
+
+def sort_service() -> None:
+    screen()
+    try:
+        from ordenacao.interface import run
+        music = os.path.expanduser("~/storage/downloads" if SYSTEM == "termux" else "~/Downloads")
+        run(console, DATA_DIR, HISTORY_FILE, music if os.path.isdir(music) else "")
+    except Exception as exc:
+        show_error(f"Não foi possível concluir: {exc}")
+    pause()
 
 
 def main() -> None:
@@ -588,6 +600,12 @@ def main() -> None:
             text = home()
             if text.lower() == "q":
                 break
+            if text.lower() == "o":
+                try:
+                    sort_service()
+                except KeyboardInterrupt:
+                    pass
+                continue
             if text.lower() == "h":
                 screen()
                 show_history()
