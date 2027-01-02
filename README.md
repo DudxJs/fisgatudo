@@ -149,7 +149,7 @@ Na tela inicial, digite `o`. O serviço analisa a pasta, aponta causas provávei
 **Limitações**
 - Nenhuma correção funciona em todos os aparelhos: teste no seu.
 - Na raiz da unidade, as músicas são movidas em ordem para uma pasta `Musicas`. A ordem de gravação não se aplica a pastas padrão, e o resultado depende do driver. No Android o sistema de arquivos costuma ficar oculto: use um PC.
-- Não há escrita direta no disco. Ordem de pastas entre si não é alterada.
+- Não há escrita direta no disco. Pastas numeradas são regravadas na ordem dos números.
 - Playlists existentes não são reescritas depois de renomear.
 - Selecionar um arquivo analisa a pasta dele.
 - A ordem pelo histórico segue a ordem em que os downloads terminaram; na 2.0.0, com downloads paralelos, pode diferir da playlist.

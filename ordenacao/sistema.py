@@ -12,6 +12,12 @@ def current_system() -> str:
     return "windows" if platform.system() == "Windows" else "linux"
 
 
+def sym(fancy: str, plain: str) -> str:
+    """O Prompt de Comando antigo mostra emojis como quadradinhos."""
+    legacy = current_system() == "windows" and "WT_SESSION" not in os.environ
+    return plain if legacy else fancy
+
+
 def normalize(fs: str) -> str:
     fs = fs.lower()
     if fs in ("vfat", "msdos", "fat", "fat16", "fat32"):

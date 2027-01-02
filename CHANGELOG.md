@@ -1,5 +1,14 @@
 # Changelog
 
+## [2.1.1] - 2027-01-01
+### Correções
+- Regravar a ordem não troca mais a posição das pastas
+- Detecta e corrige pastas numeradas gravadas fora de ordem
+- Windows: a tela é limpa por completo, sem restos da anterior
+- Mesmos símbolos e animações em todas as plataformas
+- Enter apertado durante o carregamento não pula mais a próxima tela
+- Não recomenda correção quando a ordem já está certa; juntar subpastas nunca é recomendado
+
 ## [2.1.0] - 2026-12-29
 ### Novidades
 - Serviço Diagnóstico de Ordenação Multimídia (opção `o`)
@@ -35,6 +44,7 @@
 ## [1.0.0] - 2026-12-27
 - Primeira versão
 
+[2.1.1]: https://github.com/DudxJs/fisgatudo/compare/v2.1.0...v2.1.1
 [2.1.0]: https://github.com/DudxJs/fisgatudo/compare/v2.0.1...v2.1.0
 [2.0.1]: https://github.com/DudxJs/fisgatudo/compare/v2.0.0...v2.0.1
 [2.0.0]: https://github.com/DudxJs/fisgatudo/compare/v1.0.0...v2.0.0

@@ -22,13 +22,15 @@ try:
     from rich.panel import Panel
     from rich.progress import (BarColumn, DownloadColumn, Progress, SpinnerColumn, TaskProgressColumn,
                                TextColumn, TimeRemainingColumn, TransferSpeedColumn)
-    from rich.prompt import Confirm, Prompt
+    from rich.prompt import Confirm, Prompt, PromptBase
     from rich.table import Table
     from rich.text import Text
 except ImportError as exc:
     raise SystemExit(f"Dependência ausente ({exc.name}). Execute o instalador novamente.")
 
-VERSION = "2.1.0"
+from ordenacao.sistema import sym
+
+VERSION = "2.1.1"
 DATA_DIR = os.path.join(os.path.expanduser("~"), ".fisgatudo")
 HISTORY_FILE = os.path.join(DATA_DIR, "history.json")
 COOKIES_FILE = os.path.join(DATA_DIR, "cookies.txt")  # opcional, nunca compartilhe
@@ -60,6 +62,33 @@ def detect_system() -> str:
 
 
 SYSTEM = detect_system()
+
+
+def flush_keys() -> None:
+    """Descarta o que foi digitado enquanto o programa carregava."""
+    try:
+        if not sys.stdin.isatty():
+            return
+        if SYSTEM == "windows":
+            import msvcrt
+            while msvcrt.kbhit():
+                msvcrt.getwch()
+        else:
+            import termios
+            termios.tcflush(sys.stdin, termios.TCIFLUSH)
+    except Exception:  # sem terminal compatível: segue sem descartar
+        pass
+
+
+_read_answer = PromptBase.get_input.__func__
+
+
+def _read_fresh_answer(cls, *args, **kwargs):
+    flush_keys()  # vale para todas as perguntas, inclusive as do diagnóstico
+    return _read_answer(cls, *args, **kwargs)
+
+
+PromptBase.get_input = classmethod(_read_fresh_answer)
 
 
 def command_output(args: list) -> str:
@@ -140,13 +169,13 @@ def check_dependencies() -> None:
         }[SYSTEM]
         console.print(Panel(
             f"Sem ele não há MP3 e o vídeo pode ficar limitado em qualidade.\n\n[bold cyan]{how}[/]",
-            title="⚠ FFmpeg não encontrado", border_style="yellow"))
+            title="! FFmpeg não encontrado", border_style="yellow"))
     if not js_runtimes():
         how = {"windows": "winget install DenoLand.Deno", "termux": "pkg install nodejs",
                "linux": "instale o Deno ou o Node.js 22+"}[SYSTEM]
         console.print(Panel(
             f"Downloads do YouTube podem falhar.\n\n[bold cyan]{how}[/]",
-            title="⚠ Runtime JavaScript não encontrado", border_style="yellow"))
+            title="! Runtime JavaScript não encontrado", border_style="yellow"))
 
 
 # ---------------------------------------------------------------- Histórico
@@ -261,7 +290,7 @@ def analyze(url: str, single: bool) -> dict:
     logger = QuietLogger()
     options = {**base_options(logger), "extract_flat": "in_playlist",
                "noplaylist": single, "format": "bv*+ba/b/ba"}
-    with console.status("[cyan]Fisgando informações…"):
+    with keys_muted(), console.status("[cyan]Fisgando informações…", spinner="line"):
         with yt_dlp.YoutubeDL(options) as ydl:
             info = ydl.extract_info(url, download=False)
     if not info:
@@ -350,7 +379,7 @@ def download(items: list, folder: str, audio: bool, height, playlist_title=None)
     staging = os.path.join(folder, ".fisgatudo-tmp")
     done_before = {item.get("chave"): item.get("arquivo") for item in load_history()}
 
-    columns = [SpinnerColumn(), TextColumn("{task.description}"),
+    columns = [SpinnerColumn("line"), TextColumn("{task.description}"),
                BarColumn(bar_width=None), TaskProgressColumn()]
     if console.width >= 80 and not playlist_title:
         columns += [DownloadColumn(), TransferSpeedColumn(), TimeRemainingColumn()]
@@ -445,7 +474,7 @@ def download(items: list, folder: str, audio: bool, height, playlist_title=None)
         text = f"{len(saved)} de {total} salvo(s) em:\n{where}"
         if skipped:
             text += f"\n{len(skipped)} já baixado(s) antes."
-        console.print(Panel(Text(text), title="✔ Concluído", border_style="green"))
+        console.print(Panel(Text(text), title="Concluído", border_style="green"))
     if failed:
         lines = [f"{item[0]}. {(item[2] or {}).get('title') or 'item'}" for item, _ in failed]
         show_error(f"{len(failed)} falha(s):\n" + "\n".join(lines[:10]) + "\n\n"
@@ -474,16 +503,25 @@ def keys_muted():
         termios.tcsetattr(handle, termios.TCSAFLUSH, saved)  # descarta o que foi digitado
 
 
-def screen() -> None:
-    console.clear()
-    if console.is_terminal and SYSTEM != "windows":
+def clear_screen() -> None:
+    if not console.is_terminal:
+        return
+    if SYSTEM == "windows":
+        # o console clássico não apaga com o clear do Rich e deixa restos da tela anterior
+        subprocess.run("cls", shell=True, check=False)
+    else:
+        console.clear()
         console.file.write("\033[3J")  # limpa também o que ficou acima
         console.file.flush()
-    if console.height >= 32 and console.width >= 36:
+
+
+def screen() -> None:
+    clear_screen()
+    if console.height >= 28 and console.width >= 36:
         console.print(Text(BANNER, style="bold cyan"))
         console.print(f"[dim]v{VERSION} • {SYSTEM}[/]")
     else:
-        console.print(Panel(f"[bold cyan]🎣 FisgaTudo[/] [dim]v{VERSION}[/]", border_style="cyan"))
+        console.print(Panel(f"[bold cyan]» FisgaTudo[/] [dim]v{VERSION}[/]", border_style="cyan"))
 
 
 def pause() -> None:
@@ -504,17 +542,17 @@ def choose(video: bool, sizes: set):
     options = []
     if video:
         best = max(sizes, default=0)
-        options.append((f"🎬 Vídeo: melhor{f' ({best}p)' if best else ''}", False, None))
-        options += [(f"🎬 Vídeo: {h}p", False, h) for h in (1080, 720, 480) if h < best]
+        options.append((f"Vídeo: melhor{f' ({best}p)' if best else ''}", False, None))
+        options += [(f"Vídeo: {h}p", False, h) for h in (1080, 720, 480) if h < best]
     else:
         console.print("[yellow]Sem vídeo neste link: disponível apenas em MP3.[/]")
     if has_ffmpeg():
-        options.append(("🎵 Áudio MP3", True, None))
+        options.append(("Áudio MP3", True, None))
     else:
         console.print("[yellow]MP3 indisponível: instale o FFmpeg.[/]")
     for number, option in enumerate(options, 1):
         console.print(f"  [bold cyan]{number}[/]  {option[0]}")
-    console.print("  [bold cyan]0[/]  ↩ Voltar")
+    console.print("  [bold cyan]0[/]  Voltar")
     answer = int(Prompt.ask("Escolha", choices=[str(n) for n in range(len(options) + 1)],
                             default="1" if options else "0"))
     return options[answer - 1][1:] if answer else None
@@ -580,7 +618,7 @@ def home() -> str:
                         "[bold cyan]h[/] histórico    [bold cyan]q[/] sair"
                         + ("\n[dim]cookies.txt em uso[/]" if os.path.isfile(COOKIES_FILE) else ""),
                         border_style="magenta"))
-    return Prompt.ask("🔗 [bold green]Link[/]", default="", show_default=False).strip()
+    return Prompt.ask("» [bold green]Link[/]", default="", show_default=False).strip()
 
 
 def sort_service() -> None:
@@ -627,7 +665,7 @@ def main() -> None:
     except Exception as exc:
         show_error(f"Erro inesperado: {exc}")
         raise SystemExit(1)
-    console.print("[cyan]Até logo! 👋[/]")
+    console.print("[cyan]Até logo![/]")
 
 
 if __name__ == "__main__":

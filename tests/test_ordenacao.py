@@ -126,12 +126,54 @@ class Improvements(Base):
         ctx = self.ctx("desconhecido", device="aparelho", sorts_by="nome")
         self.assertEqual(recommend(diagnose(ctx)[0], ctx, [REGISTRY["metadados"]]), "")
 
+    def test_ordered_mixed_structure_recommends_nothing(self):
+        self.add("01 - funk/001 - a.mp3", "02 - sertanejo/001 - b.mp3", "001 - solta.mp3")
+        ctx = self.ctx("fat", device="aparelho")
+        with mock.patch("ordenacao.diagnostico.tree", lambda root: []):
+            for folder in ctx.folders:
+                folder.tracks.sort(key=lambda track: track.name)
+            findings = diagnose(ctx)[0]
+        self.assertEqual(recommend(findings, ctx, list(REGISTRY.values())), "")
+
     def test_existing_title_is_kept(self):
         self.add("1 - arquivo.mp3")
         path = os.path.join(self.root, "1 - arquivo.mp3")
         metadados.write_tags(path, {"title": "Título Original"})
         self.run_strategy("metadados", titulo=True)
         self.assertEqual(metadados.read_tags(path)["title"], "01 - Título Original")
+
+
+class FolderOrder(Base):
+    """Simula a ordem de gravação, que o ext4 não preserva."""
+
+    def plan(self, order):
+        real = analise.listing
+
+        def fake(path):
+            names, dirs = real(path)
+            key = lambda n: order.index(n) if n in order else -1
+            return sorted(names, key=key), sorted(dirs, key=key)
+
+        with mock.patch.object(analise, "listing", fake):
+            ctx = self.ctx("fat", device="aparelho")
+            for folder in ctx.folders:
+                folder.tracks.sort(key=lambda t: order.index(t.name))
+            return REGISTRY["fisica"].plan(ctx, {}), diagnose(ctx)[0]
+
+    def test_parent_is_rebuilt_to_keep_artist_order(self):
+        self.add("01-A/01.mp3", "01-A/02.mp3", "02-B/01x.mp3")
+        steps, _ = self.plan(["02.mp3", "01.mp3", "01x.mp3", "01-A", "02-B"])
+        self.assertEqual([os.path.basename(s[1]) for s in steps], ["01-A", "musicas"])
+        self.assertEqual(steps[-1][2], ["01-A", "02-B"])
+        before = self.files()
+        execucao.execute(self.data, self.root, steps)
+        self.assertEqual(self.files(), before)
+
+    def test_scrambled_folders_are_detected_when_songs_are_right(self):
+        self.add("01-A/01.mp3", "02-B/01x.mp3")
+        steps, findings = self.plan(["01.mp3", "01x.mp3", "02-B", "01-A"])
+        self.assertTrue(any("Pastas" in f.cause for f in findings))
+        self.assertEqual(steps, [("reorder", self.root, ["01-A", "02-B"])])
 
 
 class Safety(Base):
