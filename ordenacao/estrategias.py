@@ -1,7 +1,7 @@
 """Estratégias de correção. Todas só planejam; quem altera é o executor."""
 import os
 
-from .analise import desired, split_prefix
+from .analise import desired, folder_order, split_prefix, tree
 from .metadados import can_write
 from .sistema import FAT, forbidden, is_shared_root
 
@@ -108,24 +108,34 @@ class Physical(Strategy):
         return reason
 
     def plan(self, ctx, options):
-        steps = []
-        for folder in sorted(ctx.folders, key=lambda f: -len(f.path)):  # filhas primeiro
-            tracks = [t.name for t in desired(folder, ctx.mode, ctx.extra)]
-            if [t.name for t in folder.tracks] == tracks:
+        steps, recreated = [], set()
+        audio = {f.path: f for f in ctx.folders}
+        for path, names, dirs in tree(ctx.root):  # filhas primeiro
+            folder = audio.get(path)
+            current = [t.name for t in folder.tracks] if folder else []
+            tracks = [t.name for t in desired(folder, ctx.mode, ctx.extra)] if folder else []
+            ordered = folder_order(dirs)
+            # recriar uma subpasta muda a posição dela: a pasta mãe também precisa ser refeita
+            moved_child = len(dirs) > 1 and any(os.path.join(path, n) in recreated for n in dirs)
+            if current == tracks and dirs == ordered and not moved_child:
                 continue
-            if os.path.ismount(folder.path):  # a raiz não pode ser recriada
-                target, n = os.path.join(folder.path, "Musicas"), 2
+            if os.path.ismount(path):  # a raiz não pode ser recriada
+                if current == tracks:
+                    continue
+                target, n = os.path.join(path, "Musicas"), 2
                 while os.path.exists(target):
-                    target, n = os.path.join(folder.path, f"Musicas ({n})"), n + 1
+                    target, n = os.path.join(path, f"Musicas ({n})"), n + 1
                 steps.append(("mkdir", target))
                 for name in tracks:
-                    source = os.path.join(folder.path, name)
+                    source = os.path.join(path, name)
                     steps.append(("move", source, os.path.join(target, name)))
                     lyric = os.path.splitext(source)[0] + ".lrc"
                     if os.path.exists(lyric):
                         steps.append(("move", lyric, os.path.join(target, os.path.basename(lyric))))
-            else:
-                steps.append(("reorder", folder.path, [n for n in folder.entries if n not in tracks] + tracks))
+            elif not is_shared_root(path):
+                others = [n for n in names if n not in tracks and n not in ordered]
+                steps.append(("reorder", path, others + ordered + tracks))
+                recreated.add(path)
         return steps
 
 

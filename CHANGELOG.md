@@ -1,5 +1,11 @@
 # Changelog
 
+## [2.1.1] - 2027-01-01
+### Correções
+- A regravação em FAT32 mantém a ordem das pastas (antes, pastas de cantores podiam mudar de posição)
+- Pastas numeradas fora de ordem agora são detectadas e corrigidas
+- Limpeza de tela no Windows (CMD e PowerShell)
+
 ## [2.1.0] - 2026-12-29
 ### Novidades
 - Serviço Diagnóstico de Ordenação Multimídia (opção `o`)
@@ -35,6 +41,7 @@
 ## [1.0.0] - 2026-12-27
 - Primeira versão
 
+[2.1.1]: https://github.com/DudxJs/fisgatudo/compare/v2.1.0...v2.1.1
 [2.1.0]: https://github.com/DudxJs/fisgatudo/compare/v2.0.1...v2.1.0
 [2.0.1]: https://github.com/DudxJs/fisgatudo/compare/v2.0.0...v2.0.1
 [2.0.0]: https://github.com/DudxJs/fisgatudo/compare/v1.0.0...v2.0.0

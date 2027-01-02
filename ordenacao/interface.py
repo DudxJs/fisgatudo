@@ -105,7 +105,7 @@ def run(console, data_dir, history_file, default_folder=""):
         root = os.path.dirname(root)
     if not root or not os.path.isdir(root):
         raise ValueError(f"Pasta não encontrada: {root or path}")
-    with console.status("Analisando…"):
+    with console.status("Analisando…", spinner="line"):
         folders = scan(root)
     if not folders:
         raise ValueError("Nenhum arquivo de áudio nesta pasta.")
@@ -139,7 +139,7 @@ def run(console, data_dir, history_file, default_folder=""):
         strategy = REGISTRY[name]
         reason = strategy.incompatible(ctx)
         if reason:
-            console.print(f"  [dim]✖ {strategy.title}: {reason}[/]")
+            console.print(f"  [dim]x {strategy.title}: {reason}[/]")
         else:
             usable.append(strategy)
             console.print(f"  [bold cyan]{len(usable)}[/] {strategy.title}")
@@ -147,7 +147,7 @@ def run(console, data_dir, history_file, default_folder=""):
     for number, strategy in enumerate(usable, 1):
         if strategy.id == best:
             default = str(number)
-            console.print(f"\n[green]★ Recomendada: {number}. {strategy.title}[/]")
+            console.print(f"\n[green]* Recomendada: {number}. {strategy.title}[/]")
     if not best:
         console.print("\n[green]Nenhuma correção recomendada com o que você informou.[/]")
     answer = ask(console, "  [bold cyan]0[/] Voltar", [str(i) for i in range(len(usable) + 1)], default)
@@ -164,14 +164,14 @@ def run(console, data_dir, history_file, default_folder=""):
         return
 
     preview(console, root, steps, 8 if ctx.system == "termux" else 30)
-    console.print(Panel(strategy.risk, title="⚠ Antes de aplicar", border_style="yellow"))
+    console.print(Panel(strategy.risk, title="! Antes de aplicar", border_style="yellow"))
     if Confirm.ask("Só simular (nada será alterado)?", default=True):
         console.print("[cyan]Simulação concluída. Nenhum arquivo foi alterado.[/]")
         if not Confirm.ask("Aplicar de verdade agora?", default=False):
             return
     elif not Confirm.ask("Confirmar alteração?", default=False):
         return
-    with console.status("Aplicando e verificando…"):
+    with console.status("Aplicando e verificando…", spinner="line"):
         session = execucao.execute(data_dir, root, steps)
     relocate_history(history_file, execucao.moves(session))
     result = relatorio.verify(ctx, strategy.id)

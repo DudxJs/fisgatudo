@@ -1,7 +1,7 @@
 """Verificação do resultado e relatório em texto."""
 import os
 
-from .analise import alpha_key, desired, scan
+from .analise import alpha_key, desired, folder_order, scan, tree
 
 
 def verify(ctx, strategy_id):
@@ -9,6 +9,7 @@ def verify(ctx, strategy_id):
     folders = scan(ctx.root)
     if strategy_id == "fisica":
         ok = all([t.name for t in f.tracks] == [t.name for t in desired(f, ctx.mode, ctx.extra)] for f in folders)
+        ok = ok and all(dirs == folder_order(dirs) for _, _, dirs in tree(ctx.root))
         return ("O sistema agora lê os arquivos na ordem desejada." if ok
                 else "O sistema NÃO mostra a nova ordem; este driver pode reordenar. Considere desfazer.")
     if strategy_id in ("renomear", "pastas"):

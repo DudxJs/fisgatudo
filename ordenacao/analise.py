@@ -78,6 +78,39 @@ def scan(root: str, limit: int = 5000) -> list:
     return folders
 
 
+SKIP = ("System Volume Information", "$RECYCLE.BIN")
+
+
+def listing(path):
+    """(todos os nomes na ordem de leitura, subpastas visíveis na mesma ordem)."""
+    with os.scandir(path) as found:
+        entries = list(found)
+    dirs = [e.name for e in entries if e.is_dir(follow_symlinks=False)
+            and not e.name.startswith(".") and e.name not in SKIP]
+    return [e.name for e in entries], dirs
+
+
+def folder_order(dirs):
+    """Pastas numeradas seguem os números; sem número, mantém a ordem atual."""
+    if any(split_prefix(name)[0] is not None for name in dirs):
+        return sorted(dirs, key=natural_key)
+    return list(dirs)
+
+
+def tree(root):
+    """(pasta, nomes, subpastas) de toda a árvore, das mais fundas para a raiz."""
+    result, pending = [], [os.path.abspath(root)]
+    while pending:
+        path = pending.pop(0)
+        try:
+            names, dirs = listing(path)
+        except PermissionError:
+            continue
+        result.append((path, names, dirs))
+        pending += [os.path.join(path, name) for name in dirs]
+    return result[::-1]
+
+
 def desired(folder: Folder, mode: str, extra=None) -> list:
     """Ordem desejada. Modos: numero, titulo, faixa, data, historico, manual."""
     tracks = sorted(folder.tracks, key=lambda t: natural_key(t.name))

@@ -2,7 +2,7 @@
 import os
 from dataclasses import dataclass, field
 
-from .analise import alpha_key, desired, track_number
+from .analise import alpha_key, desired, folder_order, track_number, tree
 from .sistema import FAT
 
 
@@ -87,6 +87,11 @@ def diagnose(ctx: Context):
         elif ctx.filesystem == "desconhecido":
             questions.append("Sistema de arquivos não identificado. Para corrigir a ordem de gravação, "
                              "conecte o pendrive a um PC (FAT32 ou exFAT).")
+    if ctx.filesystem in FAT and ctx.device != "app":
+        wrong = sum(dirs != folder_order(dirs) for _, _, dirs in tree(ctx.root))
+        if wrong:
+            add("Pastas gravadas fora da ordem dos números", "média", "gravacao",
+                f"{wrong} pasta(s) com subpastas fora de ordem.", "fisica")
     if len(ctx.folders) > 1:
         add("Músicas espalhadas em subpastas", "média" if ctx.device == "aparelho" else "baixa",
             "nome", f"{len(ctx.folders)} pastas com áudio.", "pastas", "playlist")
