@@ -2,9 +2,12 @@
 
 ## [2.1.1] - 2027-01-01
 ### Correções
-- A regravação em FAT32 mantém a ordem das pastas (antes, pastas de cantores podiam mudar de posição)
-- Pastas numeradas fora de ordem agora são detectadas e corrigidas
-- Limpeza de tela no Windows (CMD e PowerShell)
+- Regravar a ordem não troca mais a posição das pastas
+- Detecta e corrige pastas numeradas gravadas fora de ordem
+- Windows: a tela é limpa por completo, sem restos da anterior
+- Mesmos símbolos e animações em todas as plataformas
+- Enter apertado durante o carregamento não pula mais a próxima tela
+- Não recomenda correção quando a ordem já está certa; juntar subpastas nunca é recomendado
 
 ## [2.1.0] - 2026-12-29
 ### Novidades

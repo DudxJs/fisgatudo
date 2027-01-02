@@ -126,6 +126,15 @@ class Improvements(Base):
         ctx = self.ctx("desconhecido", device="aparelho", sorts_by="nome")
         self.assertEqual(recommend(diagnose(ctx)[0], ctx, [REGISTRY["metadados"]]), "")
 
+    def test_ordered_mixed_structure_recommends_nothing(self):
+        self.add("01 - funk/001 - a.mp3", "02 - sertanejo/001 - b.mp3", "001 - solta.mp3")
+        ctx = self.ctx("fat", device="aparelho")
+        with mock.patch("ordenacao.diagnostico.tree", lambda root: []):
+            for folder in ctx.folders:
+                folder.tracks.sort(key=lambda track: track.name)
+            findings = diagnose(ctx)[0]
+        self.assertEqual(recommend(findings, ctx, list(REGISTRY.values())), "")
+
     def test_existing_title_is_kept(self):
         self.add("1 - arquivo.mp3")
         path = os.path.join(self.root, "1 - arquivo.mp3")

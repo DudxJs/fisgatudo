@@ -22,7 +22,7 @@ try:
     from rich.panel import Panel
     from rich.progress import (BarColumn, DownloadColumn, Progress, SpinnerColumn, TaskProgressColumn,
                                TextColumn, TimeRemainingColumn, TransferSpeedColumn)
-    from rich.prompt import Confirm, Prompt
+    from rich.prompt import Confirm, Prompt, PromptBase
     from rich.table import Table
     from rich.text import Text
 except ImportError as exc:
@@ -62,6 +62,33 @@ def detect_system() -> str:
 
 
 SYSTEM = detect_system()
+
+
+def flush_keys() -> None:
+    """Descarta o que foi digitado enquanto o programa carregava."""
+    try:
+        if not sys.stdin.isatty():
+            return
+        if SYSTEM == "windows":
+            import msvcrt
+            while msvcrt.kbhit():
+                msvcrt.getwch()
+        else:
+            import termios
+            termios.tcflush(sys.stdin, termios.TCIFLUSH)
+    except Exception:  # sem terminal compatível: segue sem descartar
+        pass
+
+
+_read_answer = PromptBase.get_input.__func__
+
+
+def _read_fresh_answer(cls, *args, **kwargs):
+    flush_keys()  # vale para todas as perguntas, inclusive as do diagnóstico
+    return _read_answer(cls, *args, **kwargs)
+
+
+PromptBase.get_input = classmethod(_read_fresh_answer)
 
 
 def command_output(args: list) -> str:
@@ -263,7 +290,7 @@ def analyze(url: str, single: bool) -> dict:
     logger = QuietLogger()
     options = {**base_options(logger), "extract_flat": "in_playlist",
                "noplaylist": single, "format": "bv*+ba/b/ba"}
-    with console.status("[cyan]Fisgando informações…", spinner="line"):
+    with keys_muted(), console.status("[cyan]Fisgando informações…", spinner="line"):
         with yt_dlp.YoutubeDL(options) as ydl:
             info = ydl.extract_info(url, download=False)
     if not info:

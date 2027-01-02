@@ -71,14 +71,21 @@ def resolve_path(typed, default_folder):
 
 
 def recommend(findings, ctx, usable):
-    """Id da correção mais indicada entre as compatíveis."""
-    ids = [s.id for s in usable]
+    """Só recomenda quando há uma ordem errada que a correção resolve.
+    Juntar subpastas nunca é recomendado: muda a organização."""
+    ids = {s.id for s in usable}
+    found = {name for f in findings if f.confidence != "baixa" for name in f.strategies}
     names_wrong = any("nomes" in f.cause or "zeros" in f.cause for f in findings)
     if names_wrong and "renomear" in ids:
         return "renomear"
-    if ctx.device == "aparelho" and ctx.sorts_by in ("desconhecido", "gravacao") and "fisica" in ids:
+    writes_order = ctx.sorts_by == "gravacao" or (ctx.device == "aparelho" and ctx.sorts_by == "desconhecido")
+    if writes_order and "fisica" in ids and "fisica" in found:
         return "fisica"
-    return next((n for f in findings if f.confidence != "baixa" for n in f.strategies if n in ids), "")
+    if ctx.sorts_by == "tag" and "metadados" in ids and "metadados" in found:
+        return "metadados"
+    if ctx.device == "playlist" and "playlist" in ids:
+        return "playlist"
+    return ""
 
 
 def undo_last(console, data_dir, history_file):
